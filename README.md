@@ -1,5 +1,7 @@
 # hearthis-mcp
 
+[![hearthis-mcp MCP server](https://glama.ai/mcp/servers/HearthisAt/hearthis-mcp/badges/score.svg)](https://glama.ai/mcp/servers/HearthisAt/hearthis-mcp)
+
 MCP server for [hearthis.at](https://hearthis.at) - lets an AI assistant (Claude, or any MCP client) browse,
 search, upload, edit and message on hearthis.at as your account.
 
