@@ -1,6 +1,7 @@
 {
   "name": "hearthis-mcp",
   "version": "0.7.0",
+  "mcpName": "at.hearthis/hearthis-mcp",
   "description": "MCP server for hearthis.at - lets an AI assistant browse, upload, edit and message as your account (Premium members)",
   "keywords": [
     "mcp",

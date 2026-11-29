@@ -4,6 +4,7 @@
 
 - README: the public endpoint of hearthis.at (`https://api-v2.hearthis.at/mcp/`) for reading without an account.
 - `test/live-public.mjs` connects to that endpoint with the SDK client over HTTP, in each way of version negotiation.
+- `mcpName` in `package.json` (`at.hearthis/hearthis-mcp`): the name the official MCP registry checks a package by.
 
 ## 0.7.0
 
