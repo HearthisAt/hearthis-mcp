@@ -163,4 +163,66 @@ check(['get_link_page', 'edit_link_page', 'get_link_page_stats'].every((name) =>
   check(denied.error && /"Upload and edit" \(write\)/.test(denied.text) && !calls.some(({ url }) => url.includes('/my/linkpage/')), 'a key without write never posts the link page');
 }
 
+{
+  // get_track brings its cover as a picture; arguments under another name are named; a missing one says what it must be
+  const handlers = {};
+  const configs = {};
+  const api = new HearthisClient({ kind: 'token', token: KEY }, 'hearthis-mcp/test');
+  registerTools({ registerTool: (name, config, handler) => { handlers[name] = handler; configs[name] = config; } }, api);
+  const call = (name, args) => handlers[name](args, { mcpReq: { _meta: {}, signal: undefined, notify: async () => {} } });
+  const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+  const HIRES = 'https://img.hearthis.at/1/_/uploads/9/image_track/5/w400_h400_q70.jpg';
+  let picture = () => new Response(JPEG, { status: 200 });
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), init });
+    if (String(url).startsWith('https://img.hearthis.at/')) {
+      return picture();
+    }
+    const { status, body } = answer(String(url), init);
+    return new Response(JSON.stringify(body), { status });
+  };
+  const trackBody = (extra) => ({ id: 5, permalink: 'mix', permalink_url: 'https://hearthis.at/djname/mix/', duration: 60, user: { id: 9 }, ...extra });
+  const serve = (body) => (url) => (url.includes('/oauth/userinfo/') ? { status: 200, body: userinfo('profile read') } : { status: 200, body });
+  answer = serve(trackBody({ thumb_hires: HIRES, artwork_url: 'https://img.hearthis.at/a.jpg' }));
+  calls.length = 0;
+  let result = await call('get_track', { author: 'djname', track: 'mix' });
+  const pictureCall = calls.find(({ url }) => url.startsWith('https://img.hearthis.at/'));
+  check(result.content[0].type === 'text' && result.content[1]?.type === 'image' && result.content[1].mimeType === 'image/jpeg' && result.content[1].data === JPEG.toString('base64'), 'get_track adds the cover as an image block');
+  check(pictureCall?.url === HIRES && !new URL(pictureCall.url).search && Object.keys(pictureCall.init.headers).every((name) => ['user-agent', 'accept'].includes(name.toLowerCase())), 'the 400 px cover, fetched without the key');
+
+  answer = serve(trackBody({ artwork_url: 'https://example.com/a.jpg', thumb_hires: 'http://img.hearthis.at/b.jpg' }));
+  calls.length = 0;
+  result = await call('get_track', { author: 'djname', track: 'mix' });
+  check(result.content.length === 1 && calls.every(({ url }) => url.startsWith('https://api-v2.')), 'a cover elsewhere is not fetched');
+
+  answer = serve(trackBody({ thumb_hires: HIRES }));
+  picture = () => new Response('<html lang="en"></html>', { status: 200 });
+  result = await call('get_track', { author: 'djname', track: 'mix' });
+  check(result.content.length === 1 && !result.isError, 'what is no picture leaves the track alone');
+  picture = () => new Response(Buffer.concat([JPEG, Buffer.alloc(600_000)]), { status: 200 });
+  result = await call('get_track', { author: 'djname', track: 'mix' });
+  check(result.content.length === 1, 'nor does a picture above the limit');
+
+  answer = serve([trackBody({ thumb_hires: HIRES })]);
+  calls.length = 0;
+  result = await call('get_feed', { count: 2 });
+  check(result.content.length === 1 && !calls.some(({ url }) => url.startsWith('https://img.')), 'lists bring no picture');
+
+  answer = serve({});
+  calls.length = 0;
+  result = await call('get_user', { author: 'djname', type: 'likes' });
+  check(result.content.at(-1).text === 'Note: This tool has no type - it takes author, list, page, count.', 'an argument under another name is named');
+  check(!calls.some(({ url }) => url.includes('/djname/') && new URL(url).searchParams.has('type')), 'and never sent to the API');
+  answer = (url) => (url.includes('/oauth/userinfo/') ? { status: 200, body: userinfo('profile read') } : { status: 404, body: {} });
+  result = await call('get_user', { author: 'djname', type: 'likes' });
+  check(result.isError && result.content.at(-1).text.startsWith('Note: This tool has no type'), 'a failed call names it too');
+
+  const missing = await configs.get_user.inputSchema['~standard'].validate({ user: 'djname' });
+  check(missing.issues?.[0]?.message.startsWith('required - Profile permalink'), `a missing argument says what it must be (${missing.issues?.[0]?.message})`);
+  const search = await configs.search.inputSchema['~standard'].validate({ query: 'techno' });
+  check(/required - one of: tracks, user, playlists/.test(search.issues?.map((issue) => issue.message).join(' ') ?? ''), 'and lists its values');
+  const tooMany = await configs.get_user.inputSchema['~standard'].validate({ author: 'djname', count: 500 });
+  check(!/^required/.test(tooMany.issues?.[0]?.message ?? 'required'), `other messages stay zod's own (${tooMany.issues?.[0]?.message})`);
+}
+
 process.exitCode = failed ? 1 : 0;

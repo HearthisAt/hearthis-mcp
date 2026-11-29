@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.0
+
+- `get_track` returns the cover as a picture as well (an image block after the text), so Claude, ChatGPT and other
+  clients can show the artwork. Fetched from the image host only, without your credentials, at most 500 KB within 3 s -
+  if that fails, the track comes without it. Lists bring no pictures.
+- A missing argument says what it must be (`author: required - Profile permalink, e.g. …`, `type: required - one of:
+  tracks, user, playlists`), and an argument the tool does not have is named next to the ones it takes instead of being
+  dropped silently - it never reaches hearthis.at.
+- `post_comment` explains how to tag a person: `@permalink` followed by a space; the first existing profile is linked
+  and notified.
+
 ## 0.7.1
 
 - README: the public endpoint of hearthis.at (`https://api-v2.hearthis.at/mcp/`) for reading without an account.

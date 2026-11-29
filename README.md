@@ -101,8 +101,8 @@ only purely additive ones (comments, reactions, messages, adding to a set, creat
 registration, password reset, account deletion, payments, billing address and subscription changes - do
 those on the website.
 
-Track lists come back with the essential fields of each track; `get_track` returns the full object. No answer
-ever contains your key pair or your API key.
+Track lists come back with the essential fields of each track; `get_track` returns the full object and the cover as a
+picture, so your assistant can show it. No answer ever contains your key pair or your API key.
 
 Workflows do the routine work on your uploads by rule (When - If - Then): into sets and groups, downloads, podcast,
 tags, control tags like `+radio` that only you see, an email to you, or a signed webhook call to your own address. Let the assistant test a workflow first

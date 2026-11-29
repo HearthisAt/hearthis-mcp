@@ -1,6 +1,6 @@
 import type { McpServer, ServerContext, ToolAnnotations } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { type Access, ApiError, authorSegment, compactTracks, type HearthisClient, type Params, redact, requestContext, segment, toText, XHR_BASE } from './client.js';
+import { type Access, ApiError, authorSegment, compactTracks, coverUrl, type HearthisClient, type Params, redact, requestContext, segment, toText, XHR_BASE } from './client.js';
 
 type Shape = z.ZodRawShape;
 
@@ -14,6 +14,8 @@ interface ToolDef<S extends Shape> {
   access?: Exclude<Access, 'read'>;
   /** keep full track objects (single-track answers) */
   full?: boolean;
+  /** add the track's cover as an image block after the text (get_track) */
+  cover?: boolean;
   run: (args: z.infer<z.ZodObject<S>>) => Promise<unknown>;
 }
 
@@ -42,6 +44,33 @@ const ANNOTATIONS: Record<ToolDef<Shape>['kind'], ToolAnnotations> = {
 
 const PROGRESS_EVERY_MS = 10_000;
 
+/**
+ * A missing argument says what it must be, so a model can call again without guessing (the public server does the
+ * same): the SDK puts the path in front - "author: required - Profile permalink, e.g. ...". Only for a value that is
+ * not there at all; every other message stays zod's own.
+ */
+z.config({
+  customError: (issue) => {
+    if (issue.input !== undefined || (issue.code !== 'invalid_type' && issue.code !== 'invalid_value')) {
+      return undefined;
+    }
+    const schema = issue.inst as { description?: string; options?: unknown[] } | undefined;
+    const values = Array.isArray(schema?.options) ? `one of: ${schema.options.join(', ')}` : '';
+    const hint = [values, schema?.description ?? ''].filter(Boolean).join('; ');
+    return hint ? `required - ${hint}` : 'required';
+  },
+});
+
+/** The arguments given that the tool does not have, next to the ones it has - undefined when there are none. */
+export function ignoredArguments(input: Shape, args: Record<string, unknown>): string | undefined {
+  const unknown = Object.keys(args).filter((name) => !Object.hasOwn(input, name) && /^[A-Za-z0-9_-]{1,40}$/.test(name)).slice(0, 5);
+  if (unknown.length === 0) {
+    return undefined;
+  }
+  const names = Object.keys(input);
+  return `This tool has no ${unknown.join(', ')} - ${names.length === 0 ? 'it takes no arguments.' : `it takes ${names.join(', ')}.`}`;
+}
+
 export function registerTools(server: McpServer, api: HearthisClient): void {
   const tool = <S extends Shape>(name: string, def: ToolDef<S>) => {
     // A personal API key never reaches these: not offered, so a model does not plan with them
@@ -50,8 +79,12 @@ export function registerTools(server: McpServer, api: HearthisClient): void {
     }
     server.registerTool(
       name,
-      { title: def.title, description: def.description, inputSchema: z.object(def.input), annotations: { title: def.title, ...ANNOTATIONS[def.kind] } },
-      (async (args: z.infer<z.ZodObject<S>>, ctx: ServerContext) => {
+      // loose: arguments under another name reach the handler, which names them instead of dropping them silently
+      { title: def.title, description: def.description, inputSchema: z.object(def.input).loose(), annotations: { title: def.title, ...ANNOTATIONS[def.kind] } },
+      (async (given: Record<string, unknown>, ctx: ServerContext) => {
+        // only the tool's own arguments go on - some tools hand them to the API as they are
+        const args = Object.fromEntries(Object.entries(given).filter(([name]) => Object.hasOwn(def.input, name))) as z.infer<z.ZodObject<S>>;
+        const ignored = ignoredArguments(def.input, given);
         // A long call (an upload) reports progress, so a client that asked for it keeps waiting; a cancelled call aborts its request
         const token = ctx.mcpReq._meta?.progressToken;
         let beats = 0;
@@ -65,11 +98,24 @@ export function registerTools(server: McpServer, api: HearthisClient): void {
           return await requestContext.run({ signal: ctx.mcpReq.signal }, async () => {
             api.ensureAccess(def.access ?? 'read', await api.ensurePremium());
             const data = await def.run(args);
-            return { content: [{ type: 'text' as const, text: api.scrub(toText(redact(def.full ? data : compactTracks(data)))) }] };
+            const content: Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }> = [
+              { type: 'text' as const, text: api.scrub(toText(redact(def.full ? data : compactTracks(data)))) },
+            ];
+            // the text names artwork_url, but assistants show a picture only from an image block
+            const url = def.cover ? coverUrl(data) : undefined;
+            const image = url ? await api.cover(url) : null;
+            if (image) {
+              content.push({ type: 'image' as const, ...image });
+            }
+            if (ignored) {
+              content.push({ type: 'text' as const, text: `Note: ${ignored}` });
+            }
+            return { content };
           });
         } catch (error) {
           const message = error instanceof ApiError || error instanceof Error ? error.message : String(error);
-          return { isError: true, content: [{ type: 'text' as const, text: api.scrub(message) }] };
+          // a failed call says it too: the misnamed argument may be why
+          return { isError: true, content: [{ type: 'text' as const, text: api.scrub(message) }, ...(ignored ? [{ type: 'text' as const, text: `Note: ${ignored}` }] : [])] };
         } finally {
           clearInterval(timer);
         }
@@ -222,10 +268,11 @@ export function registerTools(server: McpServer, api: HearthisClient): void {
 
   tool('get_track', {
     title: 'Track',
-    description: 'Metadata of one track: title, artist, genre, duration, counts, stream and artwork URLs.',
+    description: 'Metadata of one track: title, artist, genre, duration, counts, stream and artwork URLs - and the cover as an image.',
     input: { author, track },
     kind: 'read',
     full: true,
+    cover: true,
     run: ({ author: a, track: t }) => api.get(trackPath(a, t)),
   });
 
@@ -288,11 +335,15 @@ export function registerTools(server: McpServer, api: HearthisClient): void {
 
   tool('post_comment', {
     title: 'Comment',
-    description: 'Posts a public comment on a track, optionally at a position in seconds or as a reply to another comment.',
+    description:
+      'Posts a public comment on a track, optionally at a position in seconds or as a reply to another comment. ' +
+      'To tag a person, write @ and their profile permalink followed by a space (e.g. "great set @djname "): the first ' +
+      '@permalink of an existing profile becomes a link and that person is notified; further ones stay plain text. ' +
+      'A punctuation mark right after the name ("@djname.") is no tag. Tag only who the user asked for.',
     input: {
       author,
       track,
-      comment: z.string().min(1),
+      comment: z.string().min(1).describe('The comment text; may tag one profile as @permalink'),
       position: z.number().int().min(0).optional().describe('Position in the track in seconds'),
       parent: z.number().int().optional().describe('Id of the comment this replies to'),
     },

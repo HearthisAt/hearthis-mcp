@@ -13,6 +13,37 @@ const MAX_OUTPUT_CHARS = 60_000;
 export const AUDIO_EXTENSIONS = ['.mp3', '.wav', '.flac', '.aac', '.m4a', '.ogg', '.aif', '.aiff', '.wma', '.opus'];
 export const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png'];
 const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+/** Where covers live (artwork_url, thumb_hires) - the only host cover() fetches from. */
+export const IMAGE_HOST = 'img.hearthis.at';
+/** A 400 px cover is about 50 KB; more is no cover. */
+const COVER_MAX_BYTES = 500_000;
+/** Short: the picture is extra, the track must not wait long for it. */
+const COVER_TIMEOUT_MS = 3_000;
+
+/** JPEG, PNG, GIF or WebP by their first bytes - undefined for anything else. */
+export function imageType(bytes: Uint8Array): string | undefined {
+  const starts = (...head: number[]) => head.every((value, index) => bytes[index] === value);
+  if (starts(0xff, 0xd8, 0xff)) return 'image/jpeg';
+  if (starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return 'image/png';
+  if (starts(0x47, 0x49, 0x46, 0x38)) return 'image/gif';
+  if (starts(0x52, 0x49, 0x46, 0x46) && String.fromCharCode(...bytes.slice(8, 12)) === 'WEBP') return 'image/webp';
+  return undefined;
+}
+
+/** The cover of one track as the API names it: the 400 px one (thumb_hires) where there is one, else artwork_url - on the image host only. */
+export function coverUrl(data: unknown): string | undefined {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return undefined;
+  }
+  const record = data as Record<string, unknown>;
+  for (const field of ['thumb_hires', 'artwork_url']) {
+    const value = record[field];
+    if (typeof value === 'string' && value.startsWith(`https://${IMAGE_HOST}/`)) {
+      return value;
+    }
+  }
+  return undefined;
+}
 
 /** The tool call a request belongs to: its abort signal (the client cancelled the call). */
 export const requestContext = new AsyncLocalStorage<{ signal?: AbortSignal }>();
@@ -122,6 +153,42 @@ export class HearthisClient {
     }
     // The key pair in the query: above post_max_size PHP drops the whole body, and without it the API would answer premium_required
     return this.send(buildUrl(XHR_BASE, path, this.pair()), { method: 'POST', body: form }, 0);
+  }
+
+  /**
+   * The cover of a track as a picture (get_track): only from the image host, never with credentials, no redirect, at
+   * most COVER_MAX_BYTES within COVER_TIMEOUT_MS - null for anything else, the track then comes without it. The bytes
+   * decide the type, not the header.
+   */
+  async cover(url: string): Promise<{ data: string; mimeType: string } | null> {
+    if (!url.startsWith(`https://${IMAGE_HOST}/`) || /[\s\\]/.test(url)) {
+      return null;
+    }
+    try {
+      const signal = anySignal([AbortSignal.timeout(COVER_TIMEOUT_MS), requestContext.getStore()?.signal]);
+      const response = await fetch(url, { headers: { 'User-Agent': this.userAgent, Accept: 'image/*' }, signal, redirect: 'manual' });
+      if (response.status !== 200 || Number(response.headers.get('content-length') ?? 0) > COVER_MAX_BYTES) {
+        await response.body?.cancel();
+        return null;
+      }
+      // read up to the limit, whatever the header said
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      const reader = response.body?.getReader();
+      for (let part = await reader?.read(); part && !part.done; part = await reader?.read()) {
+        size += part.value.length;
+        if (size > COVER_MAX_BYTES) {
+          await reader?.cancel();
+          return null;
+        }
+        chunks.push(part.value);
+      }
+      const bytes = Buffer.concat(chunks);
+      const mimeType = imageType(bytes);
+      return mimeType ? { data: bytes.toString('base64'), mimeType } : null;
+    } catch {
+      return null;
+    }
   }
 
   /** The account as the API tells it: /login/ for the key pair, /oauth/userinfo/ for a personal API key (no key may ask /login/). */
