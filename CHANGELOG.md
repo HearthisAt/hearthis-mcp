@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.1
 
 - README: the public endpoint of hearthis.at (`https://api-v2.hearthis.at/mcp/`) for reading without an account.
 - `test/live-public.mjs` connects to that endpoint with the SDK client over HTTP, in each way of version negotiation.
