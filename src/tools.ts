@@ -450,7 +450,7 @@ export function registerTools(server: McpServer, api: HearthisClient): void {
       release_at: iso.describe('Scheduled release, future - only for a private sound never published; empty clears'),
       unpublish_at: iso.describe('Scheduled unpublish, future - only for a public sound; empty clears'),
       release_date: z.string().optional().describe('Original release date YYYY-MM-DD'),
-      version_type: z.enum(['', 'Original', 'Remix', 'Mix', 'Bootleg', 'Remastered', 'WIP', 'Live', 'DJ-Set', 'Podcast', 'Unplugged', 'Cover']).optional(),
+      version_type: z.enum(['', 'Original', 'Remix', 'Mix', 'Bootleg', 'Remastered', 'WIP', 'Live', 'DJ-Set', 'Podcast', 'Unplugged', 'Cover', 'Personal']).optional(),
       version: z.string().max(80).optional().describe('e.g. Extended Mix'),
       bpm: z.number().int().min(0).max(999).optional(),
       musical_key: z.string().max(12).optional().describe('Musical key, e.g. Abm'),

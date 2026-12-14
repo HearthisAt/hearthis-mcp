@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1
+
+- `edit_track` takes `version_type: "Personal"`, the new upload type of hearthis.at (wish 61). Before, the client refused
+  it although the API accepts it.
+
 ## 0.8.0
 
 - `get_track` returns the cover as a picture as well (an image block after the text), so Claude, ChatGPT and other
