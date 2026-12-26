@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0
+
+- Workflows take the action `discord`: a card with title, cover and link in a Discord channel for every new public sound
+  a rule matches, with a text of your own above it.
+- `workflow_webhook` tests such an address with `type: "discord"` and an optional `text`.
+
 ## 0.8.1
 
 - `edit_track` takes `version_type: "Personal"`, the new upload type of hearthis.at (wish 61). Before, the client refused

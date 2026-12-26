@@ -163,6 +163,30 @@ check(['get_link_page', 'edit_link_page', 'get_link_page_stats'].every((name) =>
   check(denied.error && /"Upload and edit" \(write\)/.test(denied.text) && !calls.some(({ url }) => url.includes('/my/linkpage/')), 'a key without write never posts the link page');
 }
 
+// A Discord channel as the target of a workflow: the rule and the test call as they reach the API
+{
+  const handlers = {};
+  const configs = {};
+  const api = new HearthisClient({ kind: 'token', token: KEY }, 'hearthis-mcp/test');
+  registerTools({ registerTool: (name, config, handler) => { handlers[name] = handler; configs[name] = config; } }, api);
+  const run = (name, args) => handlers[name](args, { mcpReq: { _meta: {}, signal: undefined, notify: async () => {} } });
+  const HOOK = 'https://discord.com/api/webhooks/123/token';
+  answer = (url) => ({ status: 200, body: url.includes('/oauth/userinfo/') ? userinfo('profile read write') : { ok: true } });
+
+  const rule = { trigger: 'published', actions: [{ type: 'discord', value: HOOK, text: 'Out now' }] };
+  const parsed = await configs.create_workflow.inputSchema['~standard'].validate({ name: 'Channel', definition: rule });
+  check(!parsed.issues && parsed.value.definition.actions[0].text === 'Out now', 'create_workflow takes a discord action with its text');
+  await run('create_workflow', parsed.value ?? {});
+  check(JSON.parse(new URLSearchParams(String(calls.at(-1).init.body)).get('definition')).actions[0].value === HOOK, 'and posts it as it is');
+
+  await run('workflow_webhook', { action: 'test', url: HOOK, type: 'discord', text: 'Out now' });
+  let body = new URLSearchParams(String(calls.at(-1).init.body));
+  check(new URL(calls.at(-1).url).pathname === '/my/workflows/webhook/test/' && body.get('type') === 'discord' && body.get('text') === 'Out now' && body.get('url') === HOOK, 'workflow_webhook tests a Discord address');
+  await run('workflow_webhook', { action: 'test', url: 'https://example.com/hook' });
+  body = new URLSearchParams(String(calls.at(-1).init.body));
+  check(!body.has('type') && !body.has('text'), 'a plain test sends neither type nor text');
+}
+
 {
   // get_track brings its cover as a picture; arguments under another name are named; a missing one says what it must be
   const handlers = {};

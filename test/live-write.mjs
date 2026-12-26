@@ -276,6 +276,8 @@ console.log('test track:', own.id, own.permalink, '(private)');
     check('workflow_webhook answers without the secret', hook.secret === undefined && hook.per_day === 500 && hook.secret_at === 'https://hearthis.at/workflows/', JSON.stringify(hook).slice(0, 100));
     const webhookDraft = await call('test_workflow', { definition: { trigger: 'ready', actions: [{ type: 'webhook', value: 'https://example.com/hook' }] } });
     check('a webhook is planned for new sounds only', webhookDraft.sounds?.[0]?.actions?.[0]?.reason === 'new_only', JSON.stringify(webhookDraft.sounds?.[0]?.actions?.[0]).slice(0, 100));
+    const discordDraft = await call('test_workflow', { definition: { trigger: 'published', actions: [{ type: 'discord', value: `https://discord.com/api/webhooks/123456789012345678/${'t'.repeat(68)}`, text: 'Out now' }] } });
+    check('a Discord post is planned for new sounds only', discordDraft.sounds?.[0]?.actions?.[0]?.reason === 'new_only', JSON.stringify(discordDraft.sounds?.[0]?.actions?.[0] ?? discordDraft).slice(0, 160).replace(/t{20,}/g, '…'));
     const renamed = (await call('edit_workflow', { workflow_id: rule.id, name: 'MCP live test renamed' })).workflow;
     check('edit_workflow renamed it', renamed?.name === 'MCP live test renamed' && renamed?.state === 'off');
     const order = ((await call('list_workflows', {})).workflows ?? []).map((entry) => entry.id);
@@ -357,6 +359,7 @@ for (const [name, args] of [
   ['get_workflow_run', { run_id: 0 }],
   ['workflow_webhook', { action: 'test' }],
   ['workflow_webhook', { action: 'test', url: 'http://example.com/hook' }],
+  ['workflow_webhook', { action: 'test', url: 'https://example.com/hook', type: 'discord' }],
   // only what writes nothing should the refusal ever fail - the refusals of its links are tested offline (test/api-key.mjs)
   ['edit_link_page', {}],
 ]) {
