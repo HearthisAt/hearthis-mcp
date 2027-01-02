@@ -179,6 +179,14 @@ check(['get_link_page', 'edit_link_page', 'get_link_page_stats'].every((name) =>
   await run('create_workflow', parsed.value ?? {});
   check(JSON.parse(new URLSearchParams(String(calls.at(-1).init.body)).get('definition')).actions[0].value === HOOK, 'and posts it as it is');
 
+  for (const type of ['feature', 'stage']) {
+    const plain = await configs.create_workflow.inputSchema['~standard'].validate({ name: type, definition: { trigger: 'ready', actions: [{ type }] } });
+    check(!plain.issues && JSON.stringify(plain.value.definition.actions) === JSON.stringify([{ type }]), `create_workflow takes the action ${type}, without a value`);
+    await run('create_workflow', plain.value ?? {});
+    check(JSON.parse(new URLSearchParams(String(calls.at(-1).init.body)).get('definition')).actions[0].type === type, `the action ${type} reaches the API`);
+  }
+  const unknown = await configs.create_workflow.inputSchema['~standard'].validate({ name: 'x', definition: { trigger: 'ready', actions: [{ type: 'publish' }] } });
+  check(unknown.issues?.length > 0, 'an action hearthis.at does not have is refused');
   await run('workflow_webhook', { action: 'test', url: HOOK, type: 'discord', text: 'Out now' });
   let body = new URLSearchParams(String(calls.at(-1).init.body));
   check(new URL(calls.at(-1).url).pathname === '/my/workflows/webhook/test/' && body.get('type') === 'discord' && body.get('text') === 'Out now' && body.get('url') === HOOK, 'workflow_webhook tests a Discord address');

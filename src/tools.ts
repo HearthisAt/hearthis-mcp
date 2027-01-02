@@ -1050,11 +1050,14 @@ export function registerTools(server: McpServer, api: HearthisClient): void {
     'only for new sounds; {type: "webhook", value: "https://..."} - a signed POST to an address of the user when the workflow acts by itself ' +
     '(never from apply_workflow; see workflow_webhook); {type: "discord", value: "https://discord.com/api/webhooks/...", text: up to 300 ' +
     'characters, optional} - a card with title, cover and link in a Discord channel, only for new public sounds. That address is a secret: ' +
-    'whoever has it can post in the channel, so do not repeat it to the user or anywhere else. stop: no later rule runs on a sound this one matched (the order: order_workflows).';
+    'whoever has it can post in the channel, so do not repeat it to the user or anywhere else. {type: "feature"} - features every new sound ' +
+    'it matches once the sound is public, paid with points of the account each time (never from apply_workflow): say so and ask the user ' +
+    'before you switch such a workflow on. {type: "stage"} - puts the sound on the Stage of the profile, a new one on top; from ' +
+    'apply_workflow existing sounds go in by their own date, behind the entries the user arranged by hand. stop: no later rule runs on a sound this one matched (the order: order_workflows).';
   const definition = z.object({
     trigger: z.enum(['ready', 'published', 'analysed', 'tagged', 'milestone']),
     conditions: z.array(z.object({ field: z.string(), op: z.string(), value: z.unknown() })).max(5).optional(),
-    actions: z.array(z.looseObject({ type: z.enum(['set', 'field', 'tags_add', 'control_tag_add', 'control_tag_remove', 'mail', 'webhook', 'discord']) })).min(1).max(5),
+    actions: z.array(z.looseObject({ type: z.enum(['set', 'field', 'tags_add', 'control_tag_add', 'control_tag_remove', 'mail', 'webhook', 'discord', 'feature', 'stage']) })).min(1).max(5),
     stop: z.boolean().optional(),
   }).describe(DEFINITION_HELP);
   const state = z.enum(['off', 'log', 'on'])

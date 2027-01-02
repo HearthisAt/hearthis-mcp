@@ -105,7 +105,7 @@ Track lists come back with the essential fields of each track; `get_track` retur
 picture, so your assistant can show it. No answer ever contains your key pair or your API key.
 
 Workflows do the routine work on your uploads by rule (When - If - Then): into sets and groups, downloads, podcast,
-tags, control tags like `+radio` that only you see, an email to you, a signed webhook call to your own address, or a post in your Discord channel. Let the assistant test a workflow first
+tags, control tags like `+radio` that only you see, an email to you, a signed webhook call to your own address, a post in your Discord channel, onto the Stage of your profile, or featured for points. Let the assistant test a workflow first
 (`test_workflow` writes nothing) and start a new one as a test run (`state: "log"`); `apply_workflow` runs it over the
 sounds you have, and every change can be undone (`undo_workflow`). `edit_track` sets control tags with `control_tags`.
 

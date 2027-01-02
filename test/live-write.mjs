@@ -127,27 +127,33 @@ console.log('test track:', own.id, own.permalink, '(private)');
 }
 
 // 4. add_to_set / remove_from_set: the private track into a private own set and out again. The smallest such set: a long
-// one comes back truncated (toText()), and a cut list is no JSON to look the track up in
+// one comes back truncated (toText()), and a cut list is no JSON to look the track up in. A set that has the track already
+// (put there by hand or by another test) is left alone, the next one is taken
 {
   const sets = await call('list_my_sets', { count: 50 });
-  const set = (Array.isArray(sets) ? sets : []).filter((entry) => String(entry.privat) === '1' && String(entry.user_id) === String(me.id))
-    .sort((one, other) => Number(one.track_count ?? 0) - Number(other.track_count ?? 0))[0];
-  if (!set) {
-    check('private own set found', false);
-  } else {
-    const tracksBefore = await call('get_set', { permalink: set.permalink });
-    const list = (value) => (Array.isArray(value) ? value : value?.tracks ?? []);
-    if (list(tracksBefore).some((track) => String(track.id) === String(own.id))) {
-      check('test track not yet in the set', false, set.permalink);
-    } else {
-      await call('add_to_set', { track_id: Number(own.id), set_id: Number(set.id) });
-      const added = await call('get_set', { permalink: set.permalink });
-      check('add_to_set added', list(added).some((track) => String(track.id) === String(own.id)), set.permalink);
-      await call('remove_from_set', { set_id: Number(set.id), track_id: Number(own.id) });
-      const after = await call('get_set', { permalink: set.permalink });
-      check('remove_from_set removed again', !list(after).some((track) => String(track.id) === String(own.id)));
-      check('set has its old length', list(after).length === list(tracksBefore).length, `${list(after).length}`);
+  const candidates = (Array.isArray(sets) ? sets : []).filter((entry) => String(entry.privat) === '1' && String(entry.user_id) === String(me.id))
+    .sort((one, other) => Number(one.track_count ?? 0) - Number(other.track_count ?? 0)).slice(0, 5);
+  const list = (value) => (Array.isArray(value) ? value : value?.tracks ?? []);
+  const has = (value) => list(value).some((track) => String(track.id) === String(own.id));
+  let set = null;
+  let tracksBefore = null;
+  for (const entry of candidates) {
+    tracksBefore = await call('get_set', { permalink: entry.permalink });
+    if (!has(tracksBefore)) {
+      set = entry;
+      break;
     }
+  }
+  if (!set) {
+    check('private own set without the test track found', false, `${candidates.length} looked at`);
+  } else {
+    await call('add_to_set', { track_id: Number(own.id), set_id: Number(set.id) });
+    const added = await call('get_set', { permalink: set.permalink });
+    check('add_to_set added', has(added), set.permalink);
+    await call('remove_from_set', { set_id: Number(set.id), track_id: Number(own.id) });
+    const after = await call('get_set', { permalink: set.permalink });
+    check('remove_from_set removed again', !has(after));
+    check('set has its old length', list(after).length === list(tracksBefore).length, `${list(after).length}`);
   }
 }
 
@@ -278,6 +284,11 @@ console.log('test track:', own.id, own.permalink, '(private)');
     check('a webhook is planned for new sounds only', webhookDraft.sounds?.[0]?.actions?.[0]?.reason === 'new_only', JSON.stringify(webhookDraft.sounds?.[0]?.actions?.[0]).slice(0, 100));
     const discordDraft = await call('test_workflow', { definition: { trigger: 'published', actions: [{ type: 'discord', value: `https://discord.com/api/webhooks/123456789012345678/${'t'.repeat(68)}`, text: 'Out now' }] } });
     check('a Discord post is planned for new sounds only', discordDraft.sounds?.[0]?.actions?.[0]?.reason === 'new_only', JSON.stringify(discordDraft.sounds?.[0]?.actions?.[0] ?? discordDraft).slice(0, 160).replace(/t{20,}/g, '…'));
+    const featureDraft = await call('test_workflow', { definition: { trigger: 'ready', actions: [{ type: 'feature' }] } });
+    check('a feature is planned for new sounds only', featureDraft.sounds?.[0]?.actions?.[0]?.reason === 'new_only', JSON.stringify(featureDraft.sounds?.[0]?.actions?.[0] ?? featureDraft).slice(0, 100));
+    const stageDraft = await call('test_workflow', { track_id: Number(own.id), definition: { trigger: 'ready', actions: [{ type: 'stage' }] } });
+    const stageStep = stageDraft.sounds?.[0]?.actions?.[0];
+    check('the stage takes an existing sound, or has it already', stageStep?.result === 'apply' || stageStep?.reason === 'exists', JSON.stringify(stageStep ?? stageDraft).slice(0, 100));
     const renamed = (await call('edit_workflow', { workflow_id: rule.id, name: 'MCP live test renamed' })).workflow;
     check('edit_workflow renamed it', renamed?.name === 'MCP live test renamed' && renamed?.state === 'off');
     const order = ((await call('list_workflows', {})).workflows ?? []).map((entry) => entry.id);

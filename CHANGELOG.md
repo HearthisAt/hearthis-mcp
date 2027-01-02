@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0
+
+- Workflows take the action `stage`: a sound the rule matches goes on the Stage of your profile, a new one on top, existing
+  ones by their own date.
+- Workflows take the action `feature`: a new sound is featured once it is public, paid with the points of your account. The
+  assistant is told to ask before it switches such a workflow on.
+
 ## 0.9.0
 
 - Workflows take the action `discord`: a card with title, cover and link in a Discord channel for every new public sound
